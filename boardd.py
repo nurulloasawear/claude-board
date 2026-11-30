@@ -21,7 +21,9 @@ import subprocess
 import threading
 import time
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import socketserver
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer as _ThreadingHTTPServer
 
 import cbconfig
 import gitinfo
@@ -780,6 +782,15 @@ def on_event(ev):
 
 
 # ---------------------------------------------------------------- HTTP
+class ThreadingHTTPServer(_ThreadingHTTPServer):
+    """http.server.HTTPServer.server_bind() calls socket.getfqdn() - a reverse DNS lookup that hangs for 10+ s on
+    macOS. The daemon did not accept connections meanwhile and early hook events were lost."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
