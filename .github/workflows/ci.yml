@@ -23,11 +23,12 @@ jobs:
         run: tests/run_all.sh
       - name: install + smoke (temp HOME)
         run: |
+          set -x
           export HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/home/.local/bin:$PATH" CB_PORT=7488
           mkdir -p "$HOME/.claude"; echo '{}' > "$HOME/.claude/settings.json"
           ./install.sh --yes --lang en --name CI --webview
           grep -q hook.py "$HOME/.claude/settings.json"
-          CB_NO_WIDGET=1 claude-board; sleep 1; claude-board status | grep -q "daemon: running"
+          CB_NO_WIDGET=1 claude-board; sleep 1; claude-board status > st.txt; grep -q "daemon: running" st.txt
           echo '{"session_id":"ci-1","hook_event_name":"UserPromptSubmit","cwd":"/tmp","prompt":"hi"}' | python3 hook.py
           curl -sf 127.0.0.1:7488/state | grep -q '"ci-1"'
           curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' -d '{"title":"x"}' 127.0.0.1:7488/task | grep -q 403
