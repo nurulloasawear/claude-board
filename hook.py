@@ -16,7 +16,7 @@ try:
     import osutil
     PORT = cbconfig.PORT
 except Exception:  # never break a Claude session because of the board
-    osutil = None
+    osutil = cbconfig = None
     PORT = os.environ.get("CB_PORT", "7477")
 
 URL = f"http://127.0.0.1:{PORT}/event"
@@ -44,7 +44,8 @@ def main():
     ev["cb_pid"] = claude_pid()
     req = urllib.request.Request(URL, data=json.dumps(ev).encode(), headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=0.5) as r:
+        opener = cbconfig.LOCAL if cbconfig else urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=2) as r:  # settings.json gives the hook 3 s
             out = json.loads(r.read() or b"{}")
     except Exception as e:
         if os.environ.get("CB_HOOK_DEBUG"):

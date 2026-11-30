@@ -6,7 +6,6 @@ import re
 import shlex
 import subprocess
 import time
-import urllib.request
 
 import cbconfig
 import osutil
@@ -67,7 +66,7 @@ def resume_terminal(s):
     win = window_name(sid)
     if _tmux_has(win):
         return open_session({**s, "role": "manager"})  # already open - jump to that window
-    with urllib.request.urlopen(f"http://127.0.0.1:{cbconfig.PORT}/session/{sid}/resume-prompt", timeout=3) as r:
+    with cbconfig.LOCAL.open(f"http://127.0.0.1:{cbconfig.PORT}/session/{sid}/resume-prompt", timeout=3) as r:
         prompt = json.loads(r.read())["prompt"]
     cwd = s.get("cwd") if s.get("cwd") and os.path.isdir(s["cwd"]) else os.path.expanduser("~")
     cmd = f"cd {shlex.quote(cwd)} && claude --resume {shlex.quote(sid)} {shlex.quote(prompt)}"

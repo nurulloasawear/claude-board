@@ -75,9 +75,14 @@ def extra_prompt():
         return ""
 
 
+# Requests to our own daemon must never go through a system proxy: macOS Python reads the system proxy
+# settings (curl does not), and a proxy for 127.0.0.1 made hook calls time out.
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _daemon_up(port):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=0.7):
+        with LOCAL.open(f"http://127.0.0.1:{port}/health", timeout=0.7):
             return True
     except Exception:
         return False
