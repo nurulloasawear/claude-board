@@ -1039,6 +1039,9 @@ def dismiss_session(sid):
 
 
 if __name__ == "__main__":
+    import faulthandler
+    import signal
+    faulthandler.register(signal.SIGUSR1, all_threads=True)  # `kill -USR1 <pid>`: stacks -> daemon.log
     init_db()
     recover()
     gitinfo.start(git_sessions)

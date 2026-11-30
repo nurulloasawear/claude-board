@@ -30,7 +30,9 @@ jobs:
           grep -q hook.py "$HOME/.claude/settings.json"
           CB_NO_WIDGET=1 claude-board; sleep 1; claude-board status > st.txt; grep -q "daemon: running" st.txt
           echo '{"session_id":"ci-1","hook_event_name":"UserPromptSubmit","cwd":"/tmp","prompt":"hi"}' | CB_HOOK_DEBUG=1 python3 hook.py
-          time curl -s -m 10 -X POST -d '{"session_id":"ci-2","hook_event_name":"SessionStart","cwd":"/tmp"}' 127.0.0.1:7488/event; echo
+          (sleep 3; kill -USR1 "$(cat "$HOME/.claude/claude-board/daemon.pid")") &
+          time curl -s -m 10 -w ' http=%{http_code}' -X POST -d '{"session_id":"ci-2","hook_event_name":"SessionStart","cwd":"/tmp"}' 127.0.0.1:7488/event || true; echo
+          cat "$HOME/.claude/claude-board/daemon.log"
           time python3 -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:7488/health', timeout=10).read())"
           time python3 -c "import urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:7488/event', b'{\"session_id\":\"ci-3\",\"hook_event_name\":\"SessionStart\",\"cwd\":\"/tmp\"}'), timeout=10).read())"
           time (echo '{"session_id":"ci-4","hook_event_name":"SessionStart","cwd":"/tmp"}' | CB_HOOK_DEBUG=1 python3 hook.py)
