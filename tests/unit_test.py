@@ -174,9 +174,14 @@ class UiConfig(unittest.TestCase):
 
 class Procs(unittest.TestCase):
     def setUp(self):
-        # python3, not sleep: uutils coreutils refuse a changed argv[0]
-        self.child = subprocess.Popen(["bash", "-c", 'exec -a /fake/bin/claude python3 -c "import time; time.sleep(30)" '
-                                      '--resume abc-123'],
+        # a script named `claude`: `exec -a` does not survive the macOS Python re-exec (and uutils sleep rejects it)
+        fake = os.path.join(TMP, "fakebin", "claude")
+        os.makedirs(os.path.dirname(fake), exist_ok=True)
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\nwhile :; do sleep 1; done\n")
+        os.chmod(fake, 0o755)
+        self.fake = fake
+        self.child = subprocess.Popen(["/bin/sh", fake, "--resume", "abc-123"],
                                       env=dict(os.environ, CB_MARK="1"))
         time.sleep(0.3)
 
@@ -194,7 +199,7 @@ class Procs(unittest.TestCase):
     def test_argv_alive_resumed(self):
         pid = self.child.pid
         for argv in self._both(lambda: osutil.proc_argv(pid)):
-            self.assertEqual(argv[0], "/fake/bin/claude")
+            self.assertTrue(osutil.is_claude(argv), argv)
             self.assertIn("--resume", argv)
         self.assertEqual(self._both(lambda: osutil.claude_alive(pid)), [True, True])
         self.assertEqual(self._both(lambda: osutil.claude_alive(999999)), [False, False])

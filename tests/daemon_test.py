@@ -28,6 +28,15 @@ with B.db() as con:
                     (sid, "t1", role, sid, "/tmp", st, pane))
     con.execute("INSERT INTO sessions(id,task_id,role,title,cwd,state,tmux_pane,created,updated) VALUES(?,NULL,'terminal','l','/tmp','idle','=cbt-loose:',0,0)", (LOOSE,))
 
+def fake_claude_cmd(*args):
+    """A process whose argv looks like `.../claude <args>` on Linux AND macOS (`exec -a` does not survive the
+    macOS Python framework re-exec, and uutils `sleep` rejects a changed argv[0])."""
+    d = os.path.join(T, "fakebin"); os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, "claude")
+    if not os.path.exists(p):
+        with open(p, "w") as f: f.write("#!/bin/sh\nwhile :; do sleep 1; done\n")
+        os.chmod(p, 0o755)
+    return ["/bin/sh", p, *args]
 def post(path, body):
     req = urllib.request.Request("http://127.0.0.1:7499" + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
@@ -81,8 +90,7 @@ tmux_kill("cbf-aaaa1111")
 n = len(calls); c = post("/task/t1/prompt", {"text": "yopilgandan keyin", "target": "manager"}); time.sleep(0.1)
 check("Oyna yopilgach -> yana fonda", c, c[0] == 200 and len(calls) == n + 1); wait_idle(M)
 # 9 Fable tmux'siz eski oynada ochiq -> 409 tushunarli xato
-fake = subprocess.Popen(["bash", "-c", f'exec -a /fake/bin/claude python3 -c "import time; time.sleep(20)" --resume {M}'],
-                        env={k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")})
+fake = subprocess.Popen(fake_claude_cmd("--resume", M), env={k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")})
 time.sleep(0.5); n = len(calls)
 c = post("/task/t1/prompt", {"text": "eski oyna", "target": "manager"}); check("Eski (tmux'siz) oyna ochiq -> 409, fonda ishlamaydi", c, c[0] == 409 and len(calls) == n and "eski usulda" in c[1]["error"])
 fake.kill(); fake.wait()
@@ -119,7 +127,7 @@ else: os.environ["TMUX_TMPDIR"] = old
 # ---------------- 15 tok o'chishi: recover() + davom ettirish
 import urllib.request as UR
 wait_idle(M); wait_idle(W1)
-live = subprocess.Popen(["bash", "-c", 'exec -a /fake/bin/claude python3 -c "import time; time.sleep(30)"'])
+live = subprocess.Popen(fake_claude_cmd())
 other = subprocess.Popen(["sleep", "30"])  # reboot'dan keyin eski PID boshqa dasturga berilgan holat
 time.sleep(0.3)
 P1, P2, P3, P4, P5, P6 = "p1-worker", "p2-term-dead", "p3-term-live", "p4-term-reused", "p5-term-ended", "p6-term-old"
