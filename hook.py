@@ -46,7 +46,9 @@ def main():
     try:
         with urllib.request.urlopen(req, timeout=0.5) as r:
             out = json.loads(r.read() or b"{}")
-    except Exception:
+    except Exception as e:
+        if os.environ.get("CB_HOOK_DEBUG"):
+            print(f"claude-board hook: {e!r}", file=sys.stderr)
         return
     ctx = out.get("context")
     if ctx and ev.get("hook_event_name") in ("SessionStart", "UserPromptSubmit"):
