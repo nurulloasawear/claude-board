@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""cbctl - board commands for the manager session (and for you).
+  cbctl status                 - tasks, workers, state and questions
+  cbctl send <sid-8> <text>    - send a prompt/answer to a worker (or a terminal session)"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import cbconfig  # noqa: E402
+from i18n import t  # noqa: E402
+
+BASE = f"http://127.0.0.1:{cbconfig.PORT}"
+
+
+def call(method, path, body=None):
+    req = urllib.request.Request(BASE + path, method=method, data=json.dumps(body).encode() if body else None,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            return json.load(e)
+        except ValueError:
+            return {"error": f"HTTP {e.code}"}
+
+
+def main(a):
+    if not a or a[0] not in ("status", "send"):
+        sys.exit(__doc__)
+    st = call("GET", "/state")
+    if a[0] == "status":
+        for t in st.get("tasks", []):
+            print(f"TASK {t['id']} [{t['col']}] {t['title']}")
+            for s in st.get("sessions", []):
+                if s.get("task_id") == t["id"] and s["role"] == "worker":
+                    print(f"  {s['id'][:8]} [{s['state']}] {s['title']}")
+                    if s.get("question"):
+                        print(f"     {t('cbctl_question')} {s['question']}")
+        return
+    if len(a) < 3:
+        sys.exit(t("cbctl_send_usage"))
+    hits = [s for s in st.get("sessions", []) if s["id"].startswith(a[1])]
+    if len(hits) != 1:
+        sys.exit(t("cbctl_not_found", sid=a[1]))
+    s, text = hits[0], " ".join(a[2:])
+    if s.get("task_id") and s["role"] == "worker":
+        r = call("POST", f"/task/{s['task_id']}/prompt", {"text": text, "target": s["id"]})
+    else:
+        r = call("POST", f"/session/{s['id']}/prompt", {"text": text})
+    print(r.get("msg") or r.get("error") or r)
+    sys.exit(0 if "error" not in r else 1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

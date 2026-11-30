@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# cb = claude inside tmux, so the board can type into this session (tmux send-keys).
+# Usage: cb [--task <task_id>] [claude arguments...]
+set -uo pipefail
+if [[ "${1:-}" == "--task" ]]; then
+  [[ -n "${2:-}" ]] || { echo "cb: --task <task_id> is required" >&2; exit 2; }
+  export CB_TASK_ID="$2"; shift 2
+fi
+if ! command -v tmux >/dev/null; then
+  [[ $(uname) == Darwin ]] && hint="brew install tmux" || hint="sudo apt-get install -y tmux"
+  echo "cb: tmux is not installed ($hint). Started plain claude - the board can only watch it." >&2
+  exec claude "$@"
+fi
+if [[ -n "${TMUX:-}" ]]; then
+  exec claude "$@"  # already inside tmux: TMUX_PANE is set, do not nest sessions
+fi
+name="cb-$(basename "$PWD" | tr -c 'a-zA-Z0-9_-' '_' | cut -c1-20)-$$"
+# keep WINDOWID inside tmux (a notification click raises this window). -e needs tmux >= 3.2
+exec tmux new-session -s "$name" -e "WINDOWID=${WINDOWID:-}" -e "CB_TASK_ID=${CB_TASK_ID:-}" claude "$@"

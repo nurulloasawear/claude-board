@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""cb-watch <session-id>: live, read-only view of a running (headless) Claude session.
+Follows the transcript file: Claude's text, the tools it uses and a short line of each result."""
+import glob
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from i18n import t  # noqa: E402
+
+DIM, BOLD, CYAN, YEL, RST = "\033[2m", "\033[1m", "\033[36m", "\033[33m", "\033[0m"
+
+
+def find(sid):
+    for _ in range(20):  # sessiya endi boshlangan bo'lsa fayl hali yo'q bo'lishi mumkin
+        hits = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{sid}.jsonl"))
+        if hits:
+            return hits[0]
+        time.sleep(0.5)
+    return None
+
+
+def show(line):
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return
+    msg = ev.get("message") or {}
+    content = msg.get("content")
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    for c in content or []:
+        t = c.get("type")
+        if ev.get("type") == "assistant" and t == "text" and c.get("text", "").strip():
+            print(f"\n{BOLD}{t('watch_claude')}{RST} {c['text'].strip()}")
+        elif t == "tool_use":
+            inp = c.get("input") or {}
+            arg = inp.get("command") or inp.get("file_path") or inp.get("pattern") or inp.get("description") or ""
+            print(f"{CYAN}  > {c.get('name')}{RST} {str(arg)[:160]}")
+        elif t == "tool_result":
+            body = c.get("content")
+            if isinstance(body, list):
+                body = " ".join(x.get("text", "") for x in body if isinstance(x, dict))
+            first = str(body or "").strip().splitlines()[:1]
+            print(f"{DIM}    {first[0][:160] if first else t('watch_empty')}{RST}")
+        elif ev.get("type") == "user" and t == "text" and c.get("text", "").strip():
+            print(f"\n{YEL}Prompt:{RST} {c['text'].strip()[:600]}")
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(t("watch_usage"))
+    path = find(sys.argv[1])
+    if not path:
+        sys.exit(t("watch_no_transcript"))
+    print(f"{DIM}{t('watch_header')}{RST}")
+    with open(path, encoding="utf-8", errors="replace") as f:
+        while True:
+            line = f.readline()
+            if line:
+                show(line)
+            else:
+                time.sleep(0.4)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

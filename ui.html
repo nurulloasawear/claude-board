@@ -1,0 +1,853 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>claude-board</title>
+<style>
+:root {
+  --bg: #0c0d10; --card: #15161a; --card2: #1d1f24; --line: #26282e; --text: #eceef2; --text2: #c3c7cf;
+  --muted: #8e939c; --dim: #62666e; --amber: #f5a524; --amber-bg: #221b0c; --amber-line: #5a4200;
+  --green: #2fbf71; --violet: #8b7cf6; --violet-bg: #231f3f; --red: #ff6b6b; --blue: #3ba7f5;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; overflow: hidden; user-select: none;
+  font: 13px/1.45 Inter, "Segoe UI", Ubuntu, sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+input { font: inherit; }
+.hidden { display: none !important; }
+
+/* ---- yig'ilgan kapsula (chap tepada) */
+#pill { position: absolute; top: 6px; left: 6px; display: flex; align-items: center; gap: 8px;
+  height: 30px; padding: 0 10px; border-radius: 999px; background: rgba(12,13,16,0.82); white-space: nowrap;
+  border: 1px solid rgba(255,255,255,0.06); box-shadow: 0 4px 16px rgba(0,0,0,0.4); opacity: .78; transition: opacity .2s; }
+#pill:hover { opacity: 1; }
+#pill .txt { font-size: 12px; font-weight: 500; color: var(--text2); }
+.badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: var(--amber); color: #000; font-size: 11px; font-weight: 700; }
+.off { color: var(--red); font-size: 12px; }
+
+/* ---- ochilgan panel */
+#panel { position: absolute; top: 6px; left: 6px; transform: scale(.97); transform-origin: top left;
+  width: 480px; max-height: 860px; display: flex; flex-direction: column; border-radius: 18px;
+  background: var(--bg); border: 1px solid #202227; box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+  opacity: 0; transition: opacity .15s ease, transform .15s ease; overflow: hidden; }
+body.open #panel { opacity: 1; transform: scale(1); }
+body:not(.open) #panel { visibility: hidden; pointer-events: none; }
+.head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
+.head b { font-size: 15px; font-weight: 600; }
+.head span { font-size: 12px; color: var(--muted); }
+#scroll { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 0 12px 12px; min-height: 0; }
+#scroll::-webkit-scrollbar { width: 6px; } #scroll::-webkit-scrollbar-thumb { background: #2c2e34; border-radius: 3px; }
+.sec { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); padding: 6px 4px 0; }
+.empty { padding: 22px 12px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.6; }
+
+/* ---- task kartasi */
+.task { border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; }
+.task.ask { border-color: var(--amber-line); }
+.t-top { display: flex; align-items: center; gap: 10px; padding: 12px 14px 4px; }
+.t-top .t { flex: 1; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-top .p { font-size: 12px; font-weight: 600; }
+.t-st { padding: 0 14px 0 40px; font-size: 12px; color: var(--muted); }
+.bar { margin: 8px 14px 4px 40px; height: 4px; border-radius: 2px; background: #262830; overflow: hidden; }
+.bar div { height: 4px; border-radius: 2px; transition: width .4s; }
+.t-body { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 0; }
+.t-foot { display: flex; align-items: center; gap: 6px; padding: 10px 14px 12px; }
+.t-foot .sp { flex: 1; }
+
+.btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card2);
+  font-size: 12px; font-weight: 500; color: var(--text2); white-space: nowrap; }
+.btn:hover { background: #262830; color: var(--text); }
+.btn.pri { background: var(--violet); border-color: var(--violet); color: #0c0d10; font-weight: 600; }
+.btn.pri:hover { background: #9d90ff; }
+.btn.go { background: var(--amber); border-color: var(--amber); color: #000; font-weight: 600; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { color: var(--text); background: var(--card2); }
+.btn.danger { color: var(--red); }
+.btn.sm { height: 24px; padding: 0 9px; font-size: 11px; }
+
+/* sessiya qatori */
+.ses { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 2px 6px; margin: 0 -6px; border-radius: 8px; }
+.ses:hover { background: var(--card2); }
+.ses .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.ses .act { display: block; font-size: 11px; color: var(--dim); font-family: "JetBrains Mono", ui-monospace, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ses .m { font-size: 11px; color: var(--dim); white-space: nowrap; }
+
+/* savol */
+.q { border-radius: 10px; background: var(--amber-bg); border: 1px solid var(--amber-line); padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px; }
+.q.focus { box-shadow: 0 0 0 2px var(--amber); }
+.q .who { font-size: 11px; font-weight: 600; color: #f5c46b; }
+.q .txt { font-size: 13px; line-height: 18px; color: var(--text); user-select: text; white-space: pre-wrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--amber-line); background: #2e250f;
+  font-size: 12px; color: var(--text); }
+.chip:hover { background: #3d3113; }
+.qin { display: flex; gap: 6px; }
+.qin input { flex: 1; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--amber-line);
+  background: #15120a; color: var(--text); outline: none; }
+.qin input:focus { border-color: var(--amber); }
+
+/* yozish: Fable yoki ichki sessiyaga */
+.ses.can { cursor: pointer; }
+.ses.sel { background: var(--card2); }
+.say { padding: 2px 0 6px 26px; }
+.say .row { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-radius: 9px;
+  background: var(--bg); border: 1px solid var(--line); }
+.say .row:focus-within { border-color: var(--violet); }
+.say input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text); font-size: 12px; }
+.say input::placeholder { color: var(--dim); }
+.say .go2 { width: 24px; height: 24px; border: none; border-radius: 6px; background: var(--card2); color: var(--text2);
+  display: inline-flex; align-items: center; justify-content: center; }
+.say .go2:hover { background: var(--violet); color: #0c0d10; }
+
+/* git / PR belgilari */
+.gitl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 0 4px 26px; font-size: 11px; }
+.gitl .br { font-family: "JetBrains Mono", ui-monospace, monospace; color: var(--dim); max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gch { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 10.5px;
+  border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.gch.warn { color: #f5c46b; border-color: var(--amber-line); }
+.pr { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px;
+  font-weight: 500; border: 1px solid var(--line); background: var(--card2); color: var(--text2); white-space: nowrap; }
+.pr:hover { color: var(--text); border-color: #3a3d45; }
+.pr i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.pr .ci { font-weight: 400; color: var(--muted); }
+.pr .ci.fail { color: var(--red); } .pr .ci.pass { color: var(--green); } .pr .ci.pending { color: var(--amber); }
+.fold { width: 22px; height: 22px; border: none; border-radius: 6px; background: transparent; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; }
+.fold:hover { background: var(--card2); color: var(--text); }
+.fold svg { transition: transform .15s; }
+.task.folded .fold svg { transform: rotate(-90deg); }
+.task.folded .t-top { padding-bottom: 2px; }
+.t-mini { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 14px 10px 40px; font-size: 12px; color: var(--muted); }
+.head .hb { display: flex; align-items: center; gap: 8px; }
+
+/* jurnal va uzilgan sessiyalar */
+.jr { margin: 0 0 6px 26px; padding: 8px 10px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--text2); user-select: text; }
+.jr .k { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+.jr .lt { white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; line-height: 1.45; }
+.chat { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.chat-empty { color: var(--dim); font-size: 12px; }
+.msg { padding: 6px 8px; border-radius: 8px; background: var(--card2); border-left: 3px solid var(--line); font-size: 12.5px; line-height: 1.45; }
+.msg.user { border-left-color: #3ba7f5; }
+.msg.assistant { border-left-color: #8b7cf6; }
+.msg.question { border-left-color: #f5a524; }
+.msg .w { display: block; font-size: 10.5px; color: var(--dim); margin-bottom: 2px; }
+.msg .t { white-space: pre-wrap; word-break: break-word; }
+.jr .fl { display: flex; flex-wrap: wrap; gap: 4px; }
+.jr .f { height: 18px; padding: 0 6px; border-radius: 5px; background: var(--card2); font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10.5px; line-height: 18px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jr ol { margin: 0; padding-left: 16px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10.5px; color: var(--muted); }
+.jr ol li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intr { border-radius: 10px; background: #1f1412; border: 1px solid #5a2a24; padding: 9px 12px; display: flex; align-items: center;
+  gap: 10px; font-size: 12px; color: #f3b4a8; }
+.intr span { flex: 1; }
+.ses .stop { font-size: 11px; color: #f3b4a8; white-space: nowrap; }
+
+/* biriktirilgan rasmlar */
+.atts { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 5px; }
+.att { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 4px 0 8px; border-radius: 6px;
+  background: var(--card2); border: 1px solid var(--line); font-size: 11px; color: var(--text2); max-width: 180px; }
+.att span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att button { width: 16px; height: 16px; border: none; background: transparent; color: var(--muted); padding: 0; line-height: 1; }
+.att button:hover { color: var(--red); }
+.clip { width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.clip:hover { color: var(--text); background: var(--card2); }
+
+/* reja */
+.plan { border-radius: 10px; background: var(--violet-bg); border: 1px solid #3a3466; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px; }
+.plan .sum { font-size: 12px; color: var(--text2); user-select: text; }
+.plan ol { margin: 0; padding-left: 18px; font-size: 12px; }
+.plan li span { color: var(--muted); }
+
+/* ---- pastki qism: faqat yangi task */
+.inbox { border-top: 1px solid var(--line); padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.box { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-radius: 11px;
+  background: var(--card); border: 1px solid var(--line); }
+.box:focus-within { border-color: var(--violet); }
+#inp { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text); font-size: 13px; }
+#inp::placeholder { color: var(--dim); }
+#fast { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: transparent;
+  color: var(--muted); font-size: 11px; }
+#fast.on { background: var(--violet); border-color: var(--violet); color: #0c0d10; font-weight: 600; }
+#send { width: 30px; height: 30px; border: none; border-radius: 8px; background: var(--text); color: #000;
+  display: inline-flex; align-items: center; justify-content: center; }
+.hints { display: flex; gap: 12px; padding: 0 4px; font-size: 11px; color: var(--dim); }
+#msg { margin-left: auto; color: #b4a9fa; }
+#msg.err { color: var(--red); }
+</style>
+</head>
+<body>
+<div id="pill"></div>
+<div id="panel">
+  <div class="head"><b>Claude board</b><div class="hb"><span id="sum"></span><button type="button" class="btn sm ghost" id="foldall" data-act="foldall"></button></div></div>
+  <div id="scroll"></div>
+  <div class="inbox">
+    <div id="tatt"></div>
+    <div class="box">
+      <input id="inp" type="text" autocomplete="off">
+      <span id="tclip"></span>
+      <select id="mmodel"></select>
+      <button type="button" id="fast"></button>
+      <button type="button" id="send"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11V3M3.5 6.5L7 3l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <div class="hints"><span id="h1"></span><span id="h2"></span><span id="msg"></span></div>
+  </div>
+</div>
+
+<script>/*__CB_CONFIG__*/</script>
+<script>
+const $ = (id) => document.getElementById(id);
+// ---------- language (daemon injects window.CB_CONFIG; CB_LANG=en|uz)
+const C = Object.assign({ lang: "en", user: "User", managers: [{ id: "claude-fable-5-2", label: "Fable" }, { id: "claude-opus-5-5", label: "Opus" }],
+                          workerLabel: "Opus", smallLabel: "Sonnet" }, window.CB_CONFIG || {});
+const I18N = {
+  en: {
+    working: "working", question: "waiting for you", done: "done", idle: "idle", ended: "closed", hours: "h",
+    daemonOffPill: "board: daemon is off", nTask: "{n} task(s)", nWorking: "{n} working", nQ: "{n} question(s)",
+    asks: "{who} asks", answerInWindow: "Answer in its window", permOnly: "permission request - only in its window",
+    numOrAnswer: "Number (1, 2...) or your own answer, Enter", yourAnswer: "Your answer, Enter", inWindow: "Window",
+    prOpen: "open", prDraft: "draft", prMerged: "merged", prClosed: "closed", prUnknown: "state unknown",
+    ciPass: "CI passed", ciFail: "CI failed", ciPending: "CI running",
+    rvApproved: "approved", rvChanges: "changes requested", rvRequired: "review required", clickBrowser: "(click - opens in the browser)",
+    uncommittedTip: "uncommitted files", nUncommitted: "{n} uncommitted", notPushedTip: "commits not pushed", nNotPushed: "{n} not pushed",
+    branchNotPushed: "branch not pushed", remoteNewTip: "new commits on the remote", nRemoteNew: "{n} new on remote",
+    you: "You", questionLbl: "Question", noMsgs: "No messages yet - type below",
+    filesChanged: "Files Claude changed", lastOf: " (last {a} / {b})", uncommittedN: "Uncommitted ({n})", recentActions: "Recent actions",
+    stoppedAt: "stopped at: ", interrupted: "interrupted", resume: "Resume", resumeTip: "Continue from where it stopped",
+    notNeeded: "Not needed", notNeededTip: "No need to resume", watchTip: "Working: live view (read only)",
+    openTip: "Open in a terminal and type there", view: "View", open: "Open", rowTip: "Click - journal", rowTipSay: " and input line",
+    resumeAll: "Resume all", imageN: "Image {n}", remove: "Remove", attachTip: "Attach image (or paste with Ctrl+V)", attach: "Attach image",
+    lookImage: "Look at the image", imageWord: "image", writeTo: "Write to {name}, Enter. Esc - close", send: "Send",
+    stStopped: "Stopped ({n}) - can be resumed", stAnswer: "Your answer is needed ({n})", stPlanning: "{m} is planning...",
+    stPlanReady: "Plan ready - review and start", stNWorking: "{n} session(s) working", stAllDone: "All parts done", stWaiting: "Waiting",
+    expand: "Expand", collapse: "Collapse", left: " - {n}% left",
+    powerLoss: "The computer went down: {n} session(s) stopped. Nothing is lost.", terminal: "Terminal",
+    planOf: "{m} plan: {n} part(s)", start: "Start", changePlan: "Need changes? Talk to {m}", talkTo: "Talk to {m}",
+    markDone: "Done", reallyDelete: "Really delete?", del: "Delete", daemonOff: "daemon is off",
+    daemonDown: "The daemon is not running.<br>In a terminal: <b>claude-board restart</b>", otherSessions: "Other Claude sessions",
+    nPowerLoss: "{n} terminal session(s) were cut off by a power loss",
+    looseHint: "Click a session - its journal and input line open. Open sessions with <b>cb</b> so the board can type into them.",
+    finished: "Finished", really: "Really?", removeTask: "Remove",
+    noTasks: "No tasks yet.<br>Type below what needs to be done and press Enter.<br>{m} makes a plan, you press \"Start\".",
+    expandAll: "Expand all", collapseAll: "Collapse all",
+    notFound: "Session not found", answerSent: "Answer sent", opening: "Opening...", badLink: "Invalid link",
+    openingBrowser: "Opening in the browser...", resumedErr: "{ok} resumed; error: {e}", resumedN: "{ok} session(s) resuming",
+    markRemoved: "Mark removed", starting: "Sessions starting", markedDone: "Marked as done", deleted: "Deleted",
+    sentTo: "Sent: {who}", session: "session", nAttached: "{n} image(s) attached", writeTask: "Also write what the task is",
+    createdFast: "Task created - {m} is opening sessions right away", createdPlan: "Task created - {m} is planning", uiError: "UI error: ",
+    inpPh: "New task: what needs to be done?", mmodelTip: "Which model manages (plans) this task", mmodelAria: "Manager model",
+    fast: "Start now", fastTip: "When on, the manager opens sessions right away without asking you about the plan",
+    createTask: "Create task", hintEnter: "Enter - create task", hintEsc: "Esc - collapse", manager: "Manager",
+  },
+  uz: {
+    working: "ishlayapti", question: "javob kutyapti", done: "tayyor", idle: "bo'sh", ended: "yopilgan", hours: "soat",
+    daemonOffPill: "board: daemon o'chiq", nTask: "{n} task", nWorking: "{n} ishlayapti", nQ: "{n} savol",
+    asks: "{who} so'rayapti", answerInWindow: "Oynasida javob berish", permOnly: "ruxsat so'rovi - faqat oynasida",
+    numOrAnswer: "Raqam (1, 2...) yoki o'z javobingiz, Enter", yourAnswer: "O'z javobingiz, Enter", inWindow: "Oynada",
+    prOpen: "ochiq", prDraft: "qoralama", prMerged: "merge qilingan", prClosed: "yopilgan", prUnknown: "holati noma'lum",
+    ciPass: "CI o'tdi", ciFail: "CI yiqildi", ciPending: "CI ishlayapti",
+    rvApproved: "tasdiqlangan", rvChanges: "o'zgartirish so'ralgan", rvRequired: "review kutilmoqda", clickBrowser: "(bosing - brauzerda ochiladi)",
+    uncommittedTip: "commit qilinmagan fayllar", nUncommitted: "{n} saqlanmagan", notPushedTip: "commit bor, push qilinmagan", nNotPushed: "{n} push qilinmagan",
+    branchNotPushed: "branch push qilinmagan", remoteNewTip: "remote'da yangi commitlar bor", nRemoteNew: "remote'da {n} yangi",
+    you: "Siz", questionLbl: "Savol", noMsgs: "Hali yozishma yo'q - pastdan yozing",
+    filesChanged: "Claude o'zgartirgan fayllar", lastOf: " (oxirgi {a} / {b})", uncommittedN: "Commit qilinmagan ({n})", recentActions: "Oxirgi amallar",
+    stoppedAt: "to'xtagan joyi: ", interrupted: "uzilib qolgan", resume: "Davom ettirish", resumeTip: "Qolgan joyidan davom ettirish",
+    notNeeded: "Kerak emas", notNeededTip: "Davom ettirish kerak emas", watchTip: "Ishlayapti: jonli ko'rish (faqat o'qish)",
+    openTip: "Terminalda ochish va ichida yozish", view: "Ko'rish", open: "Kirish", rowTip: "Bosing - jurnal", rowTipSay: " va yozish qatori",
+    resumeAll: "Hammasini davom ettirish", imageN: "Rasm {n}", remove: "Olib tashlash", attachTip: "Rasm biriktirish (yoki Ctrl+V bilan qo'ying)", attach: "Rasm biriktirish",
+    lookImage: "Rasmga qara", imageWord: "rasm", writeTo: "{name}ga yozing, Enter. Esc - yopish", send: "Yuborish",
+    stStopped: "To'xtab qolgan ({n}) - davom ettirish mumkin", stAnswer: "Sizdan javob kerak ({n})", stPlanning: "{m} reja tuzyapti...",
+    stPlanReady: "Reja tayyor - ko'rib chiqing va boshlang", stNWorking: "{n} ta sessiya ishlayapti", stAllDone: "Hamma qism tayyor", stWaiting: "Kutyapti",
+    expand: "Ochish", collapse: "Yig'ib qo'yish", left: " - {n}% qoldi",
+    powerLoss: "Kompyuter o'chib qolgan: {n} ta sessiya to'xtab qoldi. Hech narsa yo'qolmagan.", terminal: "Terminal",
+    planOf: "{m} rejasi: {n} qism", start: "Boshlash", changePlan: "O'zgartirish kerak bo'lsa - {m} bilan gaplashing", talkTo: "{m} bilan gaplashish",
+    markDone: "Tugatildi", reallyDelete: "Rostdan o'chirilsinmi?", del: "O'chirish", daemonOff: "daemon o'chiq",
+    daemonDown: "Daemon ishlamayapti.<br>Terminalda: <b>claude-board restart</b>", otherSessions: "Boshqa Claude sessiyalari",
+    nPowerLoss: "{n} ta terminal sessiyasi tok o'chganda uzilib qolgan",
+    looseHint: "Sessiyaga bosing - jurnali va yozish qatori ochiladi. Board yozishi uchun sessiyani <b>cb</b> bilan oching.",
+    finished: "Tugagan", really: "Rostdan?", removeTask: "Olib tashlash",
+    noTasks: "Hozircha task yo'q.<br>Pastga nima qilish kerakligini yozing va Enter bosing.<br>{m} reja tuzadi, siz \"Boshlash\"ni bosasiz.",
+    expandAll: "Hammasini ochish", collapseAll: "Hammasini yig'ish",
+    notFound: "Sessiya topilmadi", answerSent: "Javob yuborildi", opening: "Ochilyapti...", badLink: "Havola noto'g'ri",
+    openingBrowser: "Brauzerda ochilyapti...", resumedErr: "{ok} ta davom ettirildi; xato: {e}", resumedN: "{ok} ta sessiya davom ettirilyapti",
+    markRemoved: "Belgi olindi", starting: "Sessiyalar ochilyapti", markedDone: "Tugagan deb belgilandi", deleted: "O'chirildi",
+    sentTo: "Yuborildi: {who}", session: "sessiya", nAttached: "{n} ta rasm biriktirildi", writeTask: "Task nima ekanini ham yozing",
+    createdFast: "Task yaratildi - {m} darhol sessiyalar ochyapti", createdPlan: "Task yaratildi - {m} reja tuzyapti", uiError: "UI xatosi: ",
+    inpPh: "Yangi task: nima qilish kerak?", mmodelTip: "Bu task manageri (reja tuzuvchi) qaysi model bilan ishlasin", mmodelAria: "Manager modeli",
+    fast: "Darhol boshlash", fastTip: "Yoqilsa manager rejani so'ramasdan darhol sessiyalar ochadi",
+    createTask: "Task yaratish", hintEnter: "Enter - task yaratish", hintEsc: "Esc - yig'ish", manager: "Fable",
+  },
+};
+const L = I18N[C.lang] || I18N.en;
+// T("key", {n: 2}) -> translated text with {placeholders} filled (falls back to English, then to the key)
+const T = (k, v) => String(L[k] ?? I18N.en[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => (v && v[x] != null ? v[x] : ""));
+const mlabel = (id) => { const m = C.managers.find((x) => x.id === id); if (m) return m.label;
+  const p = String(id || "").split("-"); return p[0] === "claude" && p[1] ? p[1][0].toUpperCase() + p[1].slice(1) : ""; };
+const mgrName = (s) => (s && mlabel(s.model)) || T("manager");
+const PALETTE = ["#8b7cf6", "#3ba7f5", "#2fbf71", "#f472b6", "#22d3ee"];
+const MAX_CHIPS = 4, MAX_CHIP_LEN = 40;
+const S = { data: null, online: null, open: false, fast: false, lastToggle: null, lastFocus: 0,
+            focusSid: null, closeTimer: null, sig: "", armDel: null, say: null, att: {}, picking: false, busy: {}, folded: new Set() };
+try { S.folded = new Set(JSON.parse(localStorage.getItem("cb.folded") || "[]")); } catch (e) {}
+const saveFolded = () => { try { localStorage.setItem("cb.folded", JSON.stringify([...S.folded])); } catch (e) {} };
+
+if (location.hash === "#debug") ["mousedown","keydown"].forEach((n) => document.addEventListener(n, (e) => host({ type: "log", msg: n + " " + (e.key || "") + " " + (e.target.id || e.target.className) }), true));
+// host = the widget window: WebKitGTK (board_gtk.py) or pywebview (board_webview.py, macOS)
+const hostQ = [];
+const host = (m) => {
+  const j = JSON.stringify(m);
+  try {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.cb) return window.webkit.messageHandlers.cb.postMessage(j);
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.post) return window.pywebview.api.post(j);
+    hostQ.push(j);  // pywebview bridge not ready yet
+  } catch (e) {}
+};
+window.addEventListener("pywebviewready", () => { while (hostQ.length) window.pywebview.api.post(hostQ.shift()); });
+window.addEventListener("error", (e) => { host({ type: "log", msg: e.message + " @" + e.lineno }); try { flash(T("uiError") + e.message, true); } catch (x) {} });
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(j.error || j.msg || ("HTTP " + r.status));
+  return j;
+}
+
+// ---------- belgilar
+function ring(pct, color, size = 16) {
+  const r = size / 2 - 2, c = 2 * Math.PI * r, d = Math.max(0.06, (pct || 0) / 100) * c;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${color}" stroke-opacity=".25" stroke-width="2.4"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round"
+      stroke-dasharray="${d} ${c}" transform="rotate(-90 ${size/2} ${size/2})"/></svg>`;
+}
+const ICON = {
+  done: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#2fbf71"/><path d="M5 8.2l2 2 4-4.3" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  question: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#f5a524"/><text x="8" y="11.5" text-anchor="middle" font-size="10" font-weight="700" fill="#000">?</text></svg>`,
+  wait: `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#62666e" stroke-width="1.5" stroke-dasharray="2 2.6"/></svg>`,
+};
+const icon = (state, pct, color) => state === "working" ? ring(pct || 30, color) : state === "done" ? ICON.done
+  : state === "question" ? ICON.question : ICON.wait;
+const STATE_WORD = { working: T("working"), question: T("question"), done: T("done"), idle: T("idle"), ended: T("ended") };
+function dur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + "s";
+  if (sec < 3600) return Math.floor(sec / 60) + "m";
+  return Math.floor(sec / 3600) + T("hours") + " " + Math.floor((sec % 3600) / 60) + "m";
+}
+// "question | OPTIONS: a; b" (uz: VARIANTLAR) -> {text, options}
+function parseQ(q) {
+  const m = String(q || "").split(/\|\s*(?:VARIANTLAR|OPTIONS)\s*:/i);
+  return { text: m[0].trim(), options: m.length > 1 ? m[1].split(";").map((x) => x.trim()).filter(Boolean) : [] };
+}
+const short = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "..." : s; };
+
+// ---------- model
+function model() {
+  const d = S.data || { tasks: [], sessions: [] };
+  const ss = d.sessions || [], now = d.ts || Date.now() / 1000;
+  const tasks = (d.tasks || []).map((t, i) => {
+    const mine = ss.filter((s) => s.task_id === t.id);
+    return { ...t, color: PALETTE[i % PALETTE.length], workers: mine.filter((s) => s.role === "worker"),
+             manager: mine.find((s) => s.role === "manager"), terms: mine.filter((s) => s.role === "terminal") };
+  });
+  const active = tasks.filter((t) => t.col !== "done"), done = tasks.filter((t) => t.col === "done");
+  const loose = ss.filter((s) => !s.task_id);
+  const nq = ss.filter((s) => s.state === "question" && s.question).length;
+  const working = ss.filter((s) => s.state === "working").length;
+  const cost = tasks.reduce((a, t) => a + (t.cost_usd || 0), 0);
+  return { tasks, active, done, loose, nq, working, cost, now };
+}
+
+// ---------- render
+function renderPill(M) {
+  if (!S.online) { $("pill").innerHTML = `<span class="off">${esc(T("daemonOffPill"))}</span>`; return; }
+  let h = M.active.slice(0, 5).map((t) => ring(t.progress, t.color, 14)).join("");
+  h += `<span class="txt">${M.active.length ? esc(T("nTask", { n: M.active.length })) + (M.working ? " - " + esc(T("nWorking", { n: M.working })) : "") : "Claude board"}</span>`;
+  if (M.nq) h += `<span class="badge">${esc(T("nQ", { n: M.nq }))}</span>`;
+  $("pill").innerHTML = h;
+}
+
+// savol bloki: qisqa variantlar = tugma; uzun/ko'p variant = raqamli ro'yxat + javob maydoni; ruxsat/Fable = oynasida
+function qBlock(s, who) {
+  const P = parseQ(s.question);
+  const toWindow = s.perm || s.role === "manager" || (s.role === "terminal" && !s.tmux_pane);
+  let h = `<div class="q ${S.focusSid === s.id ? "focus" : ""}"><div class="who">${esc(T("asks", { who }))}</div>
+    <div class="txt">${esc(P.text)}</div>`;
+  if (toWindow) {
+    h += `<div class="chips"><button type="button" class="btn go" data-act="open" data-sid="${esc(s.id)}">${esc(T("answerInWindow"))}</button>
+      ${s.perm ? `<span style="font-size:11px;color:var(--muted);align-self:center">${esc(T("permOnly"))}</span>` : ""}</div>`;
+  } else {
+    const fit = P.options.length && P.options.length <= MAX_CHIPS && P.options.every((o) => o.length <= MAX_CHIP_LEN);
+    if (fit) h += `<div class="chips">${P.options.map((o) => `<button type="button" class="chip" data-act="answer" data-sid="${esc(s.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
+    else if (P.options.length) h += `<ol style="margin:0;padding-left:18px;font-size:12px;color:var(--text2)">${P.options.map((o) => `<li>${esc(o)}</li>`).join("")}</ol>`;
+    h += `<div class="qin"><input type="text" data-qsid="${esc(s.id)}" placeholder="${esc(P.options.length && !fit ? T("numOrAnswer") : T("yourAnswer"))}">
+      <button type="button" class="btn sm ghost" data-act="open" data-sid="${esc(s.id)}">${esc(T("inWindow"))}</button></div>`;
+  }
+  return h + `</div>`;
+}
+
+// ---------- git / PR
+const PR_WORD = { open: T("prOpen"), draft: T("prDraft"), merged: T("prMerged"), closed: T("prClosed"), unknown: T("prUnknown") };
+const PR_DOT = { open: "var(--green)", draft: "var(--dim)", merged: "var(--violet)", closed: "var(--red)", unknown: "var(--dim)" };
+const CI_WORD = { pass: T("ciPass"), fail: T("ciFail"), pending: T("ciPending") };
+const REVIEW_WORD = { approved: T("rvApproved"), changes_requested: T("rvChanges"), review_required: T("rvRequired") };
+const gitOf = (sid) => ((S.data || {}).git || {})[sid] || null;
+function prChip(p) {
+  const tip = [p.title, REVIEW_WORD[p.review] || "", p.branch ? "branch: " + p.branch : ""].filter(Boolean).join("\n");
+  return `<button type="button" class="pr" data-act="url" data-url="${esc(p.url)}" title="${esc(tip)} ${esc(T("clickBrowser"))}"><i style="background:${PR_DOT[p.state] || PR_DOT.unknown}"></i>PR #${esc(p.number)} ${esc(PR_WORD[p.state] || p.state)}${CI_WORD[p.ci] ? ` <span class="ci ${p.ci}">${CI_WORD[p.ci]}</span>` : ""}${p.review === "approved" ? ` <span class="ci pass">${esc(REVIEW_WORD.approved)}</span>` : p.review === "changes_requested" ? ` <span class="ci fail">${esc(REVIEW_WORD.changes_requested)}</span>` : ""}</button>`;
+}
+function gitLine(s) {
+  const G = gitOf(s.id);
+  if (!G || (!G.git && !(G.prs || []).length)) return "";
+  const g = G.git, b = [];
+  if (g) {
+    b.push(`<span class="br" title="${esc(g.dir)}">${esc(g.name)} : ${esc(g.branch)}</span>`);
+    if (g.dirty) b.push(`<span class="gch warn" title="${esc(T("uncommittedTip"))}">${esc(T("nUncommitted", { n: g.dirty }))}</span>`);
+    if (g.ahead) b.push(`<span class="gch warn" title="${esc(T("notPushedTip"))}">${esc(T("nNotPushed", { n: g.ahead }))}</span>`);
+    if (!g.upstream && !["main", "master", "HEAD"].includes(g.branch)) b.push(`<span class="gch warn">${esc(T("branchNotPushed"))}</span>`);
+    if (g.behind) b.push(`<span class="gch" title="${esc(T("remoteNewTip"))}">${esc(T("nRemoteNew", { n: g.behind }))}</span>`);
+  }
+  for (const p of G.prs || []) b.push(prChip(p));
+  return `<div class="gitl">${b.join("")}</div>`;
+}
+function taskPRs(t) {
+  const seen = new Map();
+  for (const s of [...t.workers, ...t.terms]) for (const p of (gitOf(s.id) || {}).prs || []) seen.set(p.url, p);
+  return [...seen.values()];
+}
+
+// jurnal: oxirgi holat, o'zgargan fayllar, oxirgi amallar (transcript'dan; tok o'chsa ham saqlanadi)
+const base = (p) => String(p || "").split("/").pop();
+// sessiya suhbati: pastki (eng yangi) xabar ko'rinadi; render'da data-n o'zgarsa pastga tushadi
+function chatBox(s) {
+  const M = s.msgs || [];
+  const label = (m) => (m.role === "user" ? T("you") : m.role === "question" ? T("questionLbl") : s.role === "manager" ? mgrName(s) : "Claude");
+  const items = M.map((m) => `<div class="msg ${esc(m.role)}"><span class="w">${label(m)} · ${esc(fmtTime(new Date(m.ts * 1000).toISOString()))}</span><div class="t">${esc(m.text)}</div></div>`).join("");
+  return `<div class="chat" data-sid="${esc(s.id)}" data-n="${M.length}">${items || `<span class="chat-empty">${esc(T("noMsgs"))}</span>`}</div>`;
+}
+function journalBox(s) {
+  const G = gitOf(s.id) || {}, L = G.log, g = G.git;
+  // suhbat (user yozgani + Claude/Fable javoblari + savollar) - daemon DB'dan jonli beradi
+  let h = `<div class="jr">${chatBox(s)}`;
+  if (L && L.files.length) h += `<div><div class="k">${esc(T("filesChanged"))}${L.nfiles > L.files.length ? esc(T("lastOf", { a: L.files.length, b: L.nfiles })) : ""}</div><div class="fl">${L.files.map((f) => `<span class="f" title="${esc(f.path)}">${esc(base(f.path))}</span>`).join("")}</div></div>`;
+  if (g && g.dirty) h += `<div><div class="k">${esc(T("uncommittedN", { n: g.dirty }))}</div><div class="fl">${(g.changed || []).map((f) => `<span class="f" title="${esc(f)}">${esc(base(f))}</span>`).join("")}</div></div>`;
+  if (L && L.actions.length) h += `<div><div class="k">${esc(T("recentActions"))}</div><ol>${L.actions.slice(0, 5).map((a) => `<li title="${esc(a.a)}">${esc(a.a)}</li>`).join("")}</ol></div>`;
+  return h + `</div>`;
+}
+function fmtTime(iso) {
+  const d = new Date(iso); if (isNaN(d)) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function sesRow(s, color, name, now) {
+  const watch = s.role !== "terminal" && s.state === "working";
+  const meta = s.interrupted ? "" : s.state === "working" ? `${s.progress ? s.progress + "% - " : ""}${dur(now - (s.created || now))}` : STATE_WORD[s.state] || s.state;
+  const act = s.state === "working" && s.activity ? `<span class="act">${esc(s.activity)}</span>`
+    : s.interrupted && ((gitOf(s.id) || {}).log || {}).actions ? `<span class="act">${esc(T("stoppedAt"))}${esc(((gitOf(s.id).log.actions[0]) || {}).a || "-")}</span>` : "";
+  const can = canSay(s), sel = S.say === s.id;
+  const btn = s.interrupted
+    ? `<span class="stop">${esc(T("interrupted"))}</span><button type="button" class="btn sm go" data-act="resume" data-sid="${esc(s.id)}" title="${esc(T("resumeTip"))}">${esc(T("resume"))}</button><button type="button" class="btn sm ghost" data-act="dismiss" data-sid="${esc(s.id)}" title="${esc(T("notNeededTip"))}">${esc(T("notNeeded"))}</button>`
+    : `<span class="m">${esc(meta)}</span><button type="button" class="btn sm" data-act="open" data-sid="${esc(s.id)}" title="${esc(watch ? T("watchTip") : T("openTip"))}">${esc(watch ? T("view") : T("open"))}</button>`;
+  return `<div class="ses can ${sel ? "sel" : ""}" data-act="pick" data-sid="${esc(s.id)}" title="${esc(T("rowTip") + (can ? T("rowTipSay") : ""))}">${s.interrupted ? ICON.question.replace("#f5a524", "#e5604f") : icon(s.state, s.progress, color)}<span class="n">${esc(name)}${act}</span>${btn}</div>${gitLine(s)}${sel ? journalBox(s) + (can && !s.interrupted ? sayBox(s, name) : "") : ""}`;
+}
+function interruptBar(list, label) {
+  if (!list.length) return "";
+  return `<div class="intr"><span>${esc(label)}</span><button type="button" class="btn sm go" data-act="resumeall" data-sids="${esc(list.map((s) => s.id).join(","))}">${esc(T("resumeAll"))}</button></div>`;
+}
+
+// sessiya qatoriga bosilsa tagida yozish qatori ochiladi (Fable, worker yoki cb terminal)
+const UP = `<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11V3M3.5 6.5L7 3l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CLIP = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 4.5l-5 5a1.5 1.5 0 002.1 2.1l5.3-5.3a3 3 0 00-4.2-4.2L3.4 7.4a4.5 4.5 0 006.4 6.4l4.2-4.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// rasmlar: key = sessiya id yoki "task" (yangi task maydoni)
+function attList(key) {
+  const a = S.att[key] || [];
+  if (!a.length) return "";
+  return `<div class="atts">${a.map((p, i) => `<span class="att" title="${esc(p)}"><span>${p.includes("/claude-board/uploads/") ? esc(T("imageN", { n: i + 1 })) : esc(p.split("/").pop())}</span><button type="button" data-act="unatt" data-key="${esc(key)}" data-i="${i}" aria-label="${esc(T("remove"))}">x</button></span>`).join("")}</div>`;
+}
+const clipBtn = (key) => `<button type="button" class="clip" data-act="attach" data-key="${esc(key)}" title="${esc(T("attachTip"))}" aria-label="${esc(T("attach"))}">${CLIP}</button>`;
+// matn + rasm yo'llari bitta qatorda (tmux'da yangi qator Enter bo'lib ketmasin). Claude rasmni yo'ldan o'qiydi.
+function withImages(key, text) {
+  const a = S.att[key] || [];
+  if (!a.length) return text;
+  return `${text || T("lookImage")} (${T("imageWord")}: ${a.join(", ")})`;
+}
+const canSay = (s) => s.state !== "ended" && !s.interrupted && (s.role !== "terminal" || !!s.tmux_pane);
+function sayBox(s, name) {
+  return `<div class="say">${attList(s.id)}<div class="row"><input type="text" data-say="${esc(s.id)}" placeholder="${esc(T("writeTo", { name: short(name, 28) }))}">
+    ${clipBtn(s.id)}<button type="button" class="go2" data-act="say" data-sid="${esc(s.id)}" aria-label="${esc(T("send"))}">${UP}</button></div></div>`;
+}
+
+function taskCard(t, now) {
+  const m = t.manager || {};
+  const asks = [m, ...t.workers, ...t.terms].filter((s) => s && s.state === "question" && s.question);
+  const waitingPlan = t.plan && !t.workers.length;
+  let st;
+  const nIntr = [m, ...t.workers, ...t.terms].filter((s) => s && s.interrupted).length;
+  const mn = mgrName(m);
+  if (nIntr) st = T("stStopped", { n: nIntr });
+  else if (asks.length) st = T("stAnswer", { n: asks.length });
+  else if (!t.workers.length && m.state === "working") st = T("stPlanning", { m: mn });
+  else if (waitingPlan) st = T("stPlanReady");
+  else if (t.workers.some((w) => w.state === "working")) st = T("stNWorking", { n: t.workers.filter((w) => w.state === "working").length });
+  else if (t.workers.length && t.workers.every((w) => w.state === "done")) st = T("stAllDone");
+  else st = T("stWaiting");
+  const pc = asks.length ? "var(--amber)" : t.color;
+  const folded = S.folded.has(t.id);
+  const top = `<div class="t-top">${asks.length ? ICON.question : ring(t.progress, t.color)}<span class="t" data-act="fold" data-task="${esc(t.id)}" style="cursor:pointer" title="${esc(t.title)}">${esc(t.title)}</span>
+      <span class="p" style="color:${pc}">${t.progress}%</span>
+      <button type="button" class="fold" data-act="fold" data-task="${esc(t.id)}" title="${esc(folded ? T("expand") : T("collapse"))}" aria-label="${esc(folded ? T("expand") : T("collapse"))}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>`;
+  if (folded) {
+    const prs = taskPRs(t);
+    return `<div class="task folded ${asks.length ? "ask" : ""}">${top}<div class="t-mini"><span>${esc(st)}</span>${prs.map(prChip).join("")}</div></div>`;
+  }
+  let h = `<div class="task ${asks.length ? "ask" : ""}">
+    ${top}
+    <div class="t-st">${esc(st)}${t.progress < 100 && t.workers.length ? esc(T("left", { n: 100 - t.progress })) : ""}</div>
+    <div class="bar"><div style="width:${Math.max(2, t.progress)}%;background:${pc}"></div></div><div class="t-body">`;
+  const intr = [m, ...t.workers, ...t.terms].filter((s) => s && s.interrupted);
+  if (intr.length) h += interruptBar(intr, T("powerLoss", { n: intr.length }));
+  for (const s of asks) {
+    const k = t.workers.indexOf(s);
+    h += qBlock(s, s.role === "manager" ? mn : k >= 0 ? short(s.title, 40) : T("terminal"));
+  }
+  if (waitingPlan) {
+    h += `<div class="plan"><b style="font-size:12px">${esc(T("planOf", { m: mn, n: (t.plan.subtasks || []).length }))}</b>
+      ${t.plan.summary ? `<div class="sum">${esc(t.plan.summary)}</div>` : ""}
+      <ol>${(t.plan.subtasks || []).map((p) => `<li>${esc(p.title)} <span>- ${esc(p.size === "small" ? C.smallLabel : C.workerLabel)}</span></li>`).join("")}</ol>
+      <div class="chips"><button type="button" class="btn pri" data-act="approve" data-task="${esc(t.id)}">${esc(T("start"))}</button>
+        <span style="font-size:11px;color:var(--muted);align-self:center">${esc(T("changePlan", { m: mn }))}</span></div></div>`;
+  }
+  const rows = [];
+  if (t.manager) rows.push(sesRow(t.manager, "#8b7cf6", mn, now));
+  for (const w of t.workers) rows.push(sesRow(w, t.color, w.title, now));
+  for (const s of t.terms) rows.push(sesRow(s, "#3ba7f5", short(s.last_prompt || s.title, 50), now));
+  if (rows.length) h += `<div>${rows.join("")}</div>`;
+  h += `</div><div class="t-foot">
+    ${t.manager_sid ? `<button type="button" class="btn pri" data-act="open" data-sid="${esc(t.manager_sid)}">${esc(T("talkTo", { m: mn }))}</button>` : ""}
+    <span class="sp"></span>
+    <button type="button" class="btn ghost" data-act="done" data-task="${esc(t.id)}">${esc(T("markDone"))}</button>
+    <button type="button" class="btn ghost danger" data-act="del" data-task="${esc(t.id)}">${esc(S.armDel === t.id ? T("reallyDelete") : T("del"))}</button></div></div>`;
+  return h;
+}
+
+function render() {
+  const M = model();
+  // yo'qolgan / yopilgan sessiyaning yozish qatori va rasmlari qolib ketmasin
+  if (S.data) {
+    const ok = (id) => { const s = sessionById(id); return s && canSay(s); };
+    if (S.say && !sessionById(S.say)) S.say = null;
+    for (const k of Object.keys(S.att)) if (k !== "task" && !ok(k)) delete S.att[k];
+  }
+  renderPill(M);
+  $("sum").textContent = S.online ? [M.working ? T("nWorking", { n: M.working }) : "", M.nq ? T("nQ", { n: M.nq }) : "",
+                                     M.cost ? "$" + M.cost.toFixed(2) : ""].filter(Boolean).join(" - ") : T("daemonOff");
+  // qayta chizishda yozilayotgan javoblar va fokus yo'qolmasin
+  const keep = {}; let focused = null;
+  document.querySelectorAll("[data-qsid]").forEach((el) => { keep[el.dataset.qsid] = el.value; if (el === document.activeElement) focused = el.dataset.qsid; });
+  document.querySelectorAll("[data-say]").forEach((el) => { keep["say:" + el.dataset.say] = el.value; if (el === document.activeElement) focused = "say:" + el.dataset.say; });
+  const sc = $("scroll"), top = sc.scrollTop;
+  let h = "";
+  if (!S.online) h = `<div class="empty">${T("daemonDown")}</div>`;
+  else {
+    h += M.active.map((t) => taskCard(t, M.now)).join("");
+    if (M.loose.length) {
+      h += `<div class="sec">${esc(T("otherSessions"))}</div><div class="task" style="padding:8px 14px">`;
+      const li = M.loose.filter((s) => s.interrupted);
+      if (li.length) h += `<div style="padding:2px 0 6px">${interruptBar(li, T("nPowerLoss", { n: li.length }))}</div>`;
+      for (const s of M.loose) {
+        h += sesRow(s, "#3ba7f5", short(s.last_prompt || s.title || "claude", 60), M.now);
+        if (s.state === "question" && s.question) h += qBlock(s, T("terminal"));
+      }
+      h += `<div style="font-size:11px;color:var(--dim);padding:4px 0 2px">${T("looseHint")}</div></div>`;
+    }
+    if (M.done.length) {
+      h += `<div class="sec">${esc(T("finished"))}</div><div class="task" style="padding:6px 14px">` + M.done.map((t) => `<div class="ses">${ICON.done}
+        <span class="n" style="color:var(--muted)">${esc(t.title)}</span>
+        <button type="button" class="btn sm ghost" data-act="del" data-task="${esc(t.id)}">${esc(S.armDel === t.id ? T("really") : T("removeTask"))}</button></div>`).join("") + `</div>`;
+    }
+    if (!M.active.length && !M.loose.length && !M.done.length)
+      h += `<div class="empty">${T("noTasks", { m: esc(mlabel($("mmodel").value) || T("manager")) })}</div>`;
+  }
+  sc.innerHTML = h;
+  sc.scrollTop = top;
+  document.querySelectorAll("[data-qsid]").forEach((el) => {
+    if (keep[el.dataset.qsid]) el.value = keep[el.dataset.qsid];
+    if (focused === el.dataset.qsid) el.focus();
+  });
+  document.querySelectorAll("[data-say]").forEach((el) => {
+    const k = "say:" + el.dataset.say;
+    if (keep[k]) el.value = keep[k];
+    if (focused === k) el.focus();
+  });
+  $("fast").classList.toggle("on", S.fast);
+  const ids = M.active.map((t) => t.id);
+  $("foldall").classList.toggle("hidden", ids.length < 2);
+  $("foldall").textContent = ids.length && ids.every((i) => S.folded.has(i)) ? T("expandAll") : T("collapseAll");
+  // suhbat: yangi xabar kelsa pastga; aks holda userning o'z o'rnini saqlaymiz
+  S.chatN = S.chatN || {}; S.chatTop = S.chatTop || {};
+  document.querySelectorAll(".chat[data-sid]").forEach((el) => {
+    const sid = el.dataset.sid, n = +el.dataset.n;
+    if (S.chatN[sid] !== n || S.chatTop[sid] == null) el.scrollTop = el.scrollHeight;
+    else el.scrollTop = S.chatTop[sid];
+    S.chatN[sid] = n;
+  });
+  sizeHost();
+}
+document.addEventListener("scroll", (e) => {
+  const el = e.target;
+  if (el && el.classList && el.classList.contains("chat") && el.dataset.sid) {
+    S.chatTop = S.chatTop || {}; S.chatTop[el.dataset.sid] = el.scrollTop;
+  }
+}, true);
+
+// oyna o'lchami: yig'ilganda faqat kapsula (terminalga bosish xalaqit bermasin)
+function sizeHost() {
+  const el = S.open ? $("panel") : $("pill");
+  const r = el.getBoundingClientRect();
+  host({ type: "size", open: S.open, w: Math.ceil(r.width) + 24, h: Math.ceil(S.open ? Math.min(r.height, 900) : r.height) + 20 });
+}
+
+// ---------- ochish / yig'ish
+function setOpen(v) {
+  if (S.open === v) return;
+  S.open = v;
+  document.body.classList.toggle("open", v);
+  $("pill").classList.toggle("hidden", v);
+  if (v) host({ type: "size", open: true, w: 520, h: 700 });  // avval katta, keyin aniq o'lcham
+  setTimeout(sizeHost, 40);  // rAF fon oynada to'xtab qoladi
+  if (!v) { S.focusSid = null; S.armDel = null; S.say = null; if (document.activeElement) document.activeElement.blur(); }
+}
+function typing() {
+  const a = document.activeElement;
+  return a && a.tagName === "INPUT" && a.value.trim();
+}
+function scheduleClose() {
+  clearTimeout(S.closeTimer);
+  S.closeTimer = setTimeout(() => { if (!typing() && !S.picking) setOpen(false); }, 1200);  // yozayotgan bo'lsa yopilmasin
+}
+$("pill").addEventListener("mouseover", () => { clearTimeout(S.closeTimer); setOpen(true); });
+$("pill").addEventListener("click", () => setOpen(true));
+$("panel").addEventListener("mouseenter", () => clearTimeout(S.closeTimer));
+document.documentElement.addEventListener("mouseleave", () => { if (S.open) scheduleClose(); });
+window.hostLeave = () => { if (S.open) scheduleClose(); };   // board.py: GTK leave-notify
+window.hostEnter = () => clearTimeout(S.closeTimer);
+// pywebview (macOS): there is no GTK leave event; when the window loses focus collapse like on mouse leave
+window.addEventListener("blur", () => { if (window.pywebview && S.open) scheduleClose(); });
+// board.py: GTK Escape. Yozish qatori ochiq bo'lsa avval faqat uni yopadi
+window.hostEsc = () => { if (S.say) { S.say = null; S.sig = ""; render(); } else setOpen(false); };
+
+// ---------- amallar
+function flash(t, err) {
+  const m = $("msg"); m.textContent = t; m.classList.toggle("err", !!err);
+  clearTimeout(flash.t); flash.t = setTimeout(() => { m.textContent = ""; }, 7000);
+}
+const sessionById = (id) => ((S.data || {}).sessions || []).find((s) => s.id === id);
+
+async function answer(sid, text) {
+  const s = sessionById(sid);
+  if (!s) return flash(T("notFound"), true);
+  const P = parseQ(s.question), n = parseInt(text, 10);
+  if (String(n) === text.trim() && n >= 1 && n <= P.options.length) text = P.options[n - 1];  // "2" -> 2-variant matni
+  try {
+    if (s.task_id && s.role === "worker") await api("POST", `/task/${s.task_id}/prompt`, { text, target: s.id });
+    else await api("POST", `/session/${s.id}/prompt`, { text });
+    flash(T("answerSent"));
+  } catch (e) { flash(e.message, true); }
+  poll();
+}
+
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-act]");
+  if (!b) return;
+  ev.stopPropagation();
+  const act = b.dataset.act, sid = b.dataset.sid, tid = b.dataset.task;
+  if (act === "open") {
+    const s = sessionById(sid);
+    if (!s) return flash(T("notFound"), true);
+    flash(T("opening"));
+    host({ type: "open", session: s });  // natijani board.py flash() bilan qaytaradi
+    return;
+  }
+  if (act === "answer") return answer(sid, b.dataset.text);
+  if (act === "fold") {
+    if (S.folded.has(tid)) S.folded.delete(tid); else S.folded.add(tid);
+    saveFolded(); S.sig = ""; render(); return;
+  }
+  if (act === "foldall") {
+    const ids = model().active.map((t) => t.id), all = ids.length && ids.every((i) => S.folded.has(i));
+    S.folded = all ? new Set() : new Set(ids); saveFolded(); S.sig = ""; render(); return;
+  }
+  if (act === "url") {
+    const u = b.dataset.url || "";
+    if (!/^https:\/\/github\.com\//.test(u)) return flash(T("badLink"), true);
+    host({ type: "url", url: u }); flash(T("openingBrowser")); return;
+  }
+  if (act === "pick") {
+    const s = sessionById(sid);
+    if (!s) return flash(T("notFound"), true);
+    S.say = S.say === sid ? null : sid; S.sig = ""; render();
+    const el = document.querySelector(`[data-say="${CSS.escape(sid)}"]`); if (el) el.focus();
+    return;
+  }
+  if (act === "resume" || act === "resumeall") {
+    const ids = act === "resume" ? [sid] : (b.dataset.sids || "").split(",").filter(Boolean);
+    let ok = 0, last = "";
+    for (const id of ids) {
+      const s = sessionById(id);
+      if (!s) continue;
+      if (s.role === "terminal") { host({ type: "resume", session: s }); ok++; continue; }  // oynada davom etadi
+      try { await api("POST", `/session/${id}/resume`, {}); ok++; } catch (e) { last = e.message; }
+    }
+    flash(last ? T("resumedErr", { ok, e: last }) : T("resumedN", { ok }), !!last);
+    poll(); return;
+  }
+  if (act === "dismiss") {
+    try { await api("POST", `/session/${sid}/dismiss`, {}); flash(T("markRemoved")); } catch (e) { flash(e.message, true); }
+    poll(); return;
+  }
+  if (act === "attach") { S.picking = true; host({ type: "pick", key: b.dataset.key }); return; }
+  if (act === "unatt") {
+    const a = S.att[b.dataset.key] || []; a.splice(+b.dataset.i, 1);
+    S.sig = ""; render(); renderTaskAtt(); return;
+  }
+  if (act === "say") return say(document.querySelector(`[data-say="${CSS.escape(sid)}"]`));
+  if (act === "del" && S.armDel !== tid) { S.armDel = tid; render(); return; }  // 1-bosish: tasdiq so'raydi
+  try {
+    if (act === "approve") { await api("POST", `/task/${tid}/approve`, {}); flash(T("starting")); }
+    if (act === "done") { await api("POST", `/task/${tid}/move`, { column: "done" }); flash(T("markedDone")); }
+    if (act === "del") { await api("POST", `/task/${tid}/delete`, {}); S.armDel = null; flash(T("deleted")); }
+  } catch (e) { flash(e.message, true); }
+  poll();
+});
+
+// Fable/worker'ga yozish. Daemon: oynasi ochiq bo'lsa o'sha oynaga, yopiq bo'lsa fonda yuboradi.
+async function say(el) {
+  if (!el) return;
+  const raw = el.value.trim(), s = sessionById(el.dataset.say);
+  if (S.busy[el.dataset.say] || (!raw && !(S.att[el.dataset.say] || []).length)) return;
+  if (!s) return flash(T("notFound"), true);
+  const text = withImages(s.id, raw);
+  el.value = ""; S.busy[s.id] = true;
+  try {
+    if (s.task_id && s.role === "manager") await api("POST", `/task/${s.task_id}/prompt`, { text, target: "manager" });
+    else if (s.task_id && s.role === "worker") await api("POST", `/task/${s.task_id}/prompt`, { text, target: s.id });
+    else await api("POST", `/session/${s.id}/prompt`, { text });
+    delete S.att[s.id]; S.sig = "";
+    flash(T("sentTo", { who: s.role === "manager" ? mgrName(s) : short(s.title || T("session"), 20) }));
+  } catch (e) {
+    const cur = document.querySelector(`[data-say="${CSS.escape(s.id)}"]`) || el;  // orada qayta chizilgan bo'lishi mumkin
+    if (!cur.value) cur.value = raw;
+    flash(e.message, true);
+  }
+  delete S.busy[s.id];
+  poll();
+}
+
+// board.py javobi: tanlangan yoki buferdan saqlangan rasm yo'llari
+window.attached = (key, paths) => {
+  S.picking = false;
+  if (paths && paths.length) {
+    S.att[key] = [...new Set([...(S.att[key] || []), ...paths])];
+    if (key !== "task") S.say = key;
+    S.sig = ""; render(); renderTaskAtt();
+    flash(T("nAttached", { n: paths.length }));
+  }
+  const el = key === "task" ? $("inp") : document.querySelector(`[data-say="${CSS.escape(key)}"]`);
+  if (el) el.focus();
+};
+function renderTaskAtt() { $("tatt").innerHTML = attList("task"); sizeHost(); }
+// Ctrl+V: no text in the clipboard -> maybe an image. If the web view gives the image itself (WKWebView on
+// macOS does) we send it as data; otherwise the host reads its native clipboard (WebKitGTK gives no image here)
+document.addEventListener("paste", (e) => {
+  const el = e.target, key = el.id === "inp" ? "task" : el.dataset && el.dataset.say;
+  if (!key) return;
+  if (e.clipboardData && e.clipboardData.getData("text/plain")) return;
+  e.preventDefault();
+  const item = [...((e.clipboardData && e.clipboardData.items) || [])].find((i) => i.kind === "file" && /^image\//.test(i.type));
+  const file = item && item.getAsFile();
+  if (file && window.pywebview) {
+    const r = new FileReader();
+    r.onload = () => host({ type: "paste_data", key, data: String(r.result) });
+    r.readAsDataURL(file);
+    return;
+  }
+  host({ type: "paste", key });
+});
+
+document.addEventListener("keydown", (e) => {
+  const el = e.target;
+  if (el.dataset && el.dataset.say) {
+    if (e.key === "Enter") { e.preventDefault(); say(el); return; }
+  }
+  if (e.key === "Enter" && el.dataset && el.dataset.qsid) {
+    e.preventDefault();
+    const v = el.value.trim();
+    if (v) { el.value = ""; answer(el.dataset.qsid, v); }
+  }
+});
+$("fast").addEventListener("click", () => { S.fast = !S.fast; $("fast").classList.toggle("on", S.fast); });
+$("send").addEventListener("click", submit);
+$("inp").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
+
+async function submit() {
+  const inp = $("inp"), raw = inp.value.trim();
+  if (S.busy.task) return;
+  if (!raw) return flash((S.att.task || []).length ? T("writeTask") : "", !!(S.att.task || []).length);
+  const text = withImages("task", raw);
+  inp.value = ""; S.busy.task = true;
+  try {
+    const mm = $("mmodel").value;
+    await api("POST", "/task", { title: text, fast: S.fast, manager_model: mm });
+    delete S.att.task; renderTaskAtt();
+    const who = mlabel(mm) || T("manager");
+    flash(S.fast ? T("createdFast", { m: who }) : T("createdPlan", { m: who }));
+  } catch (e) { if (!inp.value) inp.value = raw; flash(e.message, true); }
+  delete S.busy.task;
+  S.fast = false; $("fast").classList.remove("on"); poll();
+}
+
+// ---------- holatni o'qish
+async function poll() {
+  let d = null;
+  try { const r = await fetch("/state", { cache: "no-store" }); if (r.ok) d = await r.json(); } catch (e) {}
+  S.online = !!d;
+  if (d) {
+    if (S.lastToggle === null) S.lastToggle = d.toggle;  // birinchi yuklanish - tugma bosilmagan
+    else if (d.toggle !== S.lastToggle) {               // Ctrl+Alt+B
+      S.lastToggle = d.toggle;
+      setOpen(!S.open);
+      if (S.open) { host({ type: "focus" }); setTimeout(() => $("inp").focus(), 60); }
+    }
+    const f = d.focus || {};
+    if (f.ts && f.ts !== S.lastFocus) {                 // bildirishnoma: savolni belgilab qo'yamiz
+      S.lastFocus = f.ts; S.focusSid = f.session_id || null;
+      if (f.open) setOpen(true);
+      fetch("/focus/clear", { method: "POST", body: "{}" }).catch(() => {});
+    }
+  }
+  const sig = JSON.stringify([d && { ...d, ts: 0 }, S.focusSid, S.armDel, S.say]);
+  if (sig !== S.sig) { S.sig = sig; S.data = d; render(); }
+  else if (d) S.data = d;
+}
+// static texts and the manager model list
+document.documentElement.lang = C.lang;
+$("inp").placeholder = T("inpPh");
+$("mmodel").title = T("mmodelTip"); $("mmodel").setAttribute("aria-label", T("mmodelAria"));
+$("mmodel").innerHTML = C.managers.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join("");
+$("fast").textContent = T("fast"); $("fast").title = T("fastTip");
+$("send").setAttribute("aria-label", T("createTask"));
+$("h1").textContent = T("hintEnter"); $("h2").textContent = T("hintEsc");
+$("tclip").outerHTML = clipBtn("task");
+new ResizeObserver(() => { if (S.open) sizeHost(); }).observe($("panel"));
+setInterval(poll, 1000);
+poll();
+</script>
+</body>
+</html>

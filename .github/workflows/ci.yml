@@ -1,0 +1,34 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.9", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: tmux
+        run: if [ "$RUNNER_OS" = macOS ]; then brew install tmux; else sudo apt-get install -y tmux; fi
+      - name: tests
+        run: tests/run_all.sh
+      - name: install + smoke (temp HOME)
+        run: |
+          export HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/home/.local/bin:$PATH" CB_PORT=7488
+          mkdir -p "$HOME/.claude"; echo '{}' > "$HOME/.claude/settings.json"
+          ./install.sh --yes --lang en --name CI --webview
+          grep -q hook.py "$HOME/.claude/settings.json"
+          CB_NO_WIDGET=1 claude-board; sleep 1; claude-board status | grep -q "daemon: running"
+          echo '{"session_id":"ci-1","hook_event_name":"UserPromptSubmit","cwd":"/tmp","prompt":"hi"}' | python3 hook.py
+          curl -sf 127.0.0.1:7488/state | grep -q '"ci-1"'
+          curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' -d '{"title":"x"}' 127.0.0.1:7488/task | grep -q 403
+          "$HOME/.local/share/claude-board/venv/bin/python3" -c "import webview, board_webview, host, opener"
+          claude-board stop
+          ./install.sh --uninstall
+          ! grep -q hook.py "$HOME/.claude/settings.json"

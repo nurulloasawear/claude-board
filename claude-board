@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# claude-board: starts the daemon + widget (does nothing if they already run).
+# claude-board [stop | restart | restart-ui | toggle | status]
+#   restart-ui: only the window (UI) restarts - the daemon and running workers keep going
+set -uo pipefail
+self="$0"
+# resolve symlinks without GNU readlink -f (macOS)
+while [[ -L $self ]]; do
+  t="$(readlink "$self")"; [[ $t == /* ]] && self="$t" || self="$(dirname "$self")/$t"
+done
+dir="$(cd "$(dirname "$self")" && pwd -P)"
+py="python3"
+venv="${CB_VENV:-$HOME/.local/share/claude-board/venv}"
+[[ -x $venv/bin/python3 ]] && wpy="$venv/bin/python3" || wpy="$py"   # widget may need pywebview from the venv
+
+port="$("$py" "$dir/cbconfig.py" port)"
+data_dir() { "$py" "$dir/cbconfig.py" data-dir; }
+data="$(data_dir)"; mkdir -p "$data"
+
+script() { [[ $1 == daemon ]] && echo boardd.py || echo board.py; }
+# pid file exists AND that process really is ours (after a reboot the old PID can belong to another program,
+# and then the board would never start)
+alive() {
+  local p; p="$(cat "$data/$1.pid" 2>/dev/null)" && [[ -n $p ]] && kill -0 "$p" 2>/dev/null \
+    && ps -ww -o command= -p "$p" 2>/dev/null | grep -q "$(script "$1")"
+}
+stop() { for n in widget daemon; do alive $n && kill "$(cat "$data/$n.pid")"; rm -f "$data/$n.pid"; done; }
+
+case "${1:-}" in
+  stop) stop; exit 0 ;;
+  status)
+    for n in daemon widget; do alive $n && echo "$n: running (pid $(cat "$data/$n.pid"))" || echo "$n: stopped"; done
+    echo "data: $data"; echo "ui:   http://127.0.0.1:$port/ui"; exit 0 ;;
+  toggle) curl -sf -m 1 -XPOST "http://127.0.0.1:$port/ui/toggle" -d '{}' >/dev/null || exec "$0"; exit 0 ;;
+  restart) stop; sleep 0.5; data="$(data_dir)"; mkdir -p "$data" ;;  # a legacy data dir may move now
+  restart-ui) alive widget && kill "$(cat "$data/widget.pid")"; rm -f "$data/widget.pid"; sleep 0.5 ;;
+  "") ;;
+  *) echo "usage: claude-board [stop|restart|restart-ui|toggle|status]" >&2; exit 2 ;;
+esac
+if ! alive daemon; then
+  nohup "$py" "$dir/boardd.py" >>"$data/daemon.log" 2>&1 & echo $! >"$data/daemon.pid"
+  for _ in $(seq 1 15); do curl -sf -m 1 "http://127.0.0.1:$port/health" >/dev/null && break; sleep 0.3; done
+fi
+if [[ ${CB_NO_WIDGET:-} != 1 ]] && ! alive widget; then
+  nohup "$wpy" "$dir/board.py" >>"$data/widget.log" 2>&1 & echo $! >"$data/widget.pid"
+fi

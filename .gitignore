@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+# test artefacts (browser profiles, temp DBs)
+tests/chrome/
+tests/chrome-en/
+tests/uidata/
+tests/data/
+undefined/
+.DS_Store
